@@ -1,0 +1,979 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unicorn Runner</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background: #1a0a2e;
+            transition: background 2s ease;
+        }
+
+        body.day {
+            background: linear-gradient(180deg, #FFB6C1 0%, #FF91A4 50%, #FF69B4 100%);
+        }
+
+        body.night {
+            background: linear-gradient(180deg, #1A0A3E 0%, #2D1B69 50%, #0D0520 100%);
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 800px;
+            height: 400px;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 15px 40px rgba(0,0,0,0.3);
+            border: 3px solid rgba(255,255,255,0.2);
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body class="day">
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+    </div>
+
+    <script>
+        var canvas = document.getElementById('gameCanvas');
+        var ctx = canvas.getContext('2d');
+
+        var W = 800;
+        var H = 400;
+        var GROUND_Y = 320;
+
+        var gameState = 'playing';
+        var score = 0;
+        var highScore = 0;
+        var baseSpeed = 5;
+        var currentSpeed = 5;
+        var speedMult = 1;
+        var frameCount = 0;
+        var isNight = false;
+        var blinkTimer = 0;
+        var hintOpacity = 0.7;
+
+        // Unicorn
+        var uniX = 80;
+        var uniY = GROUND_Y - 75;
+        var uniVy = 0;
+        var uniGrounded = true;
+
+        // Obstacles
+        var obstacles = [];
+        var obsTimer = 0;
+
+        // Particles
+        var particles = [];
+
+        // Stars
+        var starsArr = [];
+        for (var si = 0; si < 60; si++) {
+            starsArr.push({
+                x: Math.random() * 800,
+                y: Math.random() * 240,
+                sz: Math.random() * 2 + 0.5,
+                tw: Math.random() * Math.PI * 2
+            });
+        }
+
+        // Clouds
+        var cloudsArr = [];
+        for (var ci = 0; ci < 4; ci++) {
+            cloudsArr.push({
+                x: Math.random() * 850,
+                y: Math.random() * 90 + 20,
+                w: Math.random() * 50 + 30,
+                h: Math.random() * 16 + 10,
+                sp: Math.random() * 0.2 + 0.08
+            });
+        }
+
+        var groundOff = 0;
+
+        function drawUnicorn(px, py, f, jumping) {
+            ctx.save();
+            ctx.translate(px, py);
+
+            var bob = jumping ? -4 : Math.sin(f * 0.3) * 1.5;
+            ctx.translate(0, bob);
+
+            // --- TAIL ---
+            var tw = Math.sin(f * 0.13) * 5;
+            ctx.strokeStyle = '#FF1493';
+            ctx.lineWidth = 3;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-24, -16);
+            ctx.quadraticCurveTo(-40, -26 + tw, -44, -12 + tw);
+            ctx.stroke();
+            ctx.strokeStyle = '#FF69B4';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-24, -12);
+            ctx.quadraticCurveTo(-38, -8 + tw * 0.6, -40, -16 + tw);
+            ctx.stroke();
+
+            // --- BODY ---
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.ellipse(0, -20, 28, 17, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#E0E0E0';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // --- NECK + HEAD ---
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.moveTo(18, -25);
+            ctx.quadraticCurveTo(24, -44, 28, -54);
+            ctx.quadraticCurveTo(31, -58, 34, -54);
+            ctx.quadraticCurveTo(30, -44, 24, -25);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#E0E0E0';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            // Head shape
+            ctx.beginPath();
+            ctx.ellipse(32, -56, 12, 9, 0.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // Snout
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.ellipse(43, -53, 8, 6, 0.1, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#E0E0E0';
+            ctx.stroke();
+
+            // Nostril
+            ctx.fillStyle = '#FF6B8A';
+            ctx.beginPath();
+            ctx.arc(47, -52, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Eye
+            ctx.fillStyle = '#222';
+            ctx.beginPath();
+            ctx.arc(37, -59, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFF';
+            ctx.beginPath();
+            ctx.arc(38, -60, 1, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Eyelashes
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(39, -62);
+            ctx.lineTo(41, -64);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(37, -63);
+            ctx.lineTo(37, -65);
+            ctx.stroke();
+
+            // Ear
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.moveTo(30, -63);
+            ctx.lineTo(28, -74);
+            ctx.lineTo(34, -66);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#E0E0E0';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.fillStyle = '#FFB6C1';
+            ctx.beginPath();
+            ctx.moveTo(30, -65);
+            ctx.lineTo(29, -72);
+            ctx.lineTo(33, -67);
+            ctx.closePath();
+            ctx.fill();
+
+            // HORN
+            ctx.fillStyle = '#FFD700';
+            ctx.beginPath();
+            ctx.moveTo(33, -64);
+            ctx.lineTo(39, -90);
+            ctx.lineTo(41, -64);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#E8A800';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            // Horn spiral lines
+            ctx.strokeStyle = '#FFA500';
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(34, -70);
+            ctx.lineTo(39, -74);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(35, -78);
+            ctx.lineTo(39, -82);
+            ctx.stroke();
+            // Horn glow
+            ctx.fillStyle = '#FFF';
+            ctx.globalAlpha = 0.6 + Math.sin(f * 0.2) * 0.4;
+            ctx.beginPath();
+            ctx.arc(39, -90, 2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+
+            // MANE
+            var mw = Math.sin(f * 0.11) * 3;
+            ctx.strokeStyle = '#FF69B4';
+            ctx.lineWidth = 3;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(28, -62);
+            ctx.quadraticCurveTo(18, -52 + mw, 14, -42 + mw);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(26, -58);
+            ctx.quadraticCurveTo(16, -50 + mw * 0.8, 12, -40 + mw * 0.8);
+            ctx.stroke();
+            ctx.strokeStyle = '#FFB6C1';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(27, -60);
+            ctx.quadraticCurveTo(17, -54 + mw, 13, -44 + mw);
+            ctx.stroke();
+
+            // --- LEGS ---
+            var la = jumping ? 0 : Math.floor(f / 5) % 4;
+
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 6;
+            ctx.lineCap = 'round';
+
+            if (jumping) {
+                // All legs tucked
+                ctx.beginPath();
+                ctx.moveTo(14, -6);
+                ctx.lineTo(20, 4);
+                ctx.lineTo(18, 14);
+                ctx.stroke();
+                ctx.fillStyle = '#8B6914';
+                ctx.beginPath();
+                ctx.ellipse(18, 14, 4.5, 2.5, 0.1, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.strokeStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.moveTo(20, -6);
+                ctx.lineTo(24, 2);
+                ctx.lineTo(22, 12);
+                ctx.stroke();
+                ctx.fillStyle = '#8B6914';
+                ctx.beginPath();
+                ctx.ellipse(22, 12, 4.5, 2.5, 0.1, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.strokeStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.moveTo(-14, -6);
+                ctx.lineTo(-8, 4);
+                ctx.lineTo(-6, 14);
+                ctx.stroke();
+                ctx.fillStyle = '#8B6914';
+                ctx.beginPath();
+                ctx.ellipse(-6, 14, 4.5, 2.5, 0.1, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.moveTo(-6, -6);
+                ctx.lineTo(-2, 2);
+                ctx.lineTo(0, 12);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.ellipse(0, 12, 4.5, 2.5, 0.1, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                if (la === 0 || la === 1) {
+                    // Frame A: right legs forward, left legs back
+                    ctx.strokeStyle = '#FFFFFF';
+                    ctx.lineWidth = 6;
+
+                    // Front right forward
+                    ctx.beginPath();
+                    ctx.moveTo(16, -6);
+                    ctx.lineTo(26, 6);
+                    ctx.lineTo(28, 18);
+                    ctx.stroke();
+                    ctx.fillStyle = '#8B6914';
+                    ctx.beginPath();
+                    ctx.ellipse(28, 18, 5, 2.5, 0.2, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Front left back
+                    ctx.strokeStyle = '#FFFFFF';
+                    ctx.beginPath();
+                    ctx.moveTo(10, -6);
+                    ctx.lineTo(2, 6);
+                    ctx.lineTo(-1, 18);
+                    ctx.stroke();
+                    ctx.fillStyle = '#8B6914';
+                    ctx.beginPath();
+                    ctx.ellipse(-1, 18, 5, 2.5, -0.2, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Back right back
+                    ctx.strokeStyle = '#FFFFFF';
+                    ctx.beginPath();
+                    ctx.moveTo(-10, -6);
+                    ctx.lineTo(-18, 6);
+                    ctx.lineTo(-22, 18);
+                    ctx.stroke();
+                    ctx.fillStyle = '#8B6914';
+                    ctx.beginPath();
+                    ctx.ellipse(-22, 18, 5, 2.5, -0.3, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Back left forward
+                    ctx.beginPath();
+                    ctx.moveTo(-18, -6);
+                    ctx.lineTo(-10, 6);
+                    ctx.lineTo(-5, 18);
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.ellipse(-5, 18, 5, 2.5, 0.2, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    // Frame B: opposite
+                    ctx.strokeStyle = '#FFFFFF';
+                    ctx.lineWidth = 6;
+
+                    // Front right back
+                    ctx.beginPath();
+                    ctx.moveTo(16, -6);
+                    ctx.lineTo(6, 6);
+                    ctx.lineTo(3, 18);
+                    ctx.stroke();
+                    ctx.fillStyle = '#8B6914';
+                    ctx.beginPath();
+                    ctx.ellipse(3, 18, 5, 2.5, -0.2, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Front left forward
+                    ctx.strokeStyle = '#FFFFFF';
+                    ctx.beginPath();
+                    ctx.moveTo(10, -6);
+                    ctx.lineTo(20, 6);
+                    ctx.lineTo(23, 18);
+                    ctx.stroke();
+                    ctx.fillStyle = '#8B6914';
+                    ctx.beginPath();
+                    ctx.ellipse(23, 18, 5, 2.5, 0.2, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Back right forward
+                    ctx.strokeStyle = '#FFFFFF';
+                    ctx.beginPath();
+                    ctx.moveTo(-10, -6);
+                    ctx.lineTo(-2, 6);
+                    ctx.lineTo(1, 18);
+                    ctx.stroke();
+                    ctx.fillStyle = '#8B6914';
+                    ctx.beginPath();
+                    ctx.ellipse(1, 18, 5, 2.5, 0.2, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Back left back
+                    ctx.beginPath();
+                    ctx.moveTo(-18, -6);
+                    ctx.lineTo(-24, 6);
+                    ctx.lineTo(-27, 18);
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.ellipse(-27, 18, 5, 2.5, -0.3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            ctx.restore();
+        }
+
+        function drawCactus(x, y, w, h) {
+            ctx.save();
+            ctx.translate(x, y);
+
+            var gc = isNight ? '#3A7A3A' : '#2E8B2E';
+            var dc = isNight ? '#2A5A2A' : '#1E6B1E';
+
+            ctx.fillStyle = gc;
+            ctx.fillRect(w * 0.32, 0, w * 0.36, h);
+            ctx.strokeStyle = dc;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(w * 0.32, 0, w * 0.36, h);
+
+            // Left arm
+            ctx.fillStyle = gc;
+            ctx.fillRect(w * 0.02, h * 0.35, w * 0.32, h * 0.12);
+            ctx.strokeRect(w * 0.02, h * 0.35, w * 0.32, h * 0.12);
+            ctx.fillRect(w * 0.02, h * 0.12, w * 0.12, h * 0.28);
+            ctx.strokeRect(w * 0.02, h * 0.12, w * 0.12, h * 0.28);
+
+            // Right arm
+            ctx.fillRect(w * 0.65, h * 0.45, w * 0.33, h * 0.12);
+            ctx.strokeRect(w * 0.65, h * 0.45, w * 0.33, h * 0.12);
+            ctx.fillRect(w * 0.83, h * 0.2, w * 0.12, h * 0.32);
+            ctx.strokeRect(w * 0.83, h * 0.2, w * 0.12, h * 0.32);
+
+            // Spines
+            ctx.strokeStyle = '#FFE4B5';
+            ctx.lineWidth = 0.8;
+            for (var sp = 0; sp < 5; sp++) {
+                var sy2 = h * 0.1 + sp * h * 0.2;
+                ctx.beginPath();
+                ctx.moveTo(w * 0.32, sy2);
+                ctx.lineTo(w * 0.2, sy2 - 3);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(w * 0.68, sy2);
+                ctx.lineTo(w * 0.8, sy2 - 3);
+                ctx.stroke();
+            }
+
+            // Flower on top
+            ctx.fillStyle = '#FF69B4';
+            ctx.beginPath();
+            ctx.arc(w * 0.5, -1, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFD700';
+            ctx.beginPath();
+            ctx.arc(w * 0.5, -1, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function drawRock(x, y, w, h) {
+            ctx.save();
+            ctx.translate(x, y);
+
+            var rc = isNight ? '#6A6A8A' : '#8B7355';
+            var rdc = isNight ? '#4A4A6A' : '#6B5335';
+
+            ctx.fillStyle = rc;
+            ctx.beginPath();
+            ctx.moveTo(w * 0.1, h);
+            ctx.lineTo(0, h * 0.55);
+            ctx.lineTo(w * 0.2, h * 0.05);
+            ctx.lineTo(w * 0.5, 0);
+            ctx.lineTo(w * 0.8, h * 0.1);
+            ctx.lineTo(w, h * 0.5);
+            ctx.lineTo(w * 0.9, h);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = rdc;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.strokeStyle = rdc;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(w * 0.2, h * 0.35);
+            ctx.lineTo(w * 0.45, h * 0.2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(w * 0.5, h * 0.5);
+            ctx.lineTo(w * 0.75, h * 0.25);
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        function drawBird(x, y, f) {
+            ctx.save();
+            ctx.translate(x, y);
+
+            ctx.fillStyle = isNight ? '#5555AA' : '#555';
+
+            // Body
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 20, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Beak
+            ctx.fillStyle = isNight ? '#FF8888' : '#FF6644';
+            ctx.beginPath();
+            ctx.moveTo(18, -2);
+            ctx.lineTo(28, 0);
+            ctx.lineTo(18, 2);
+            ctx.closePath();
+            ctx.fill();
+
+            // Wing flap
+            var wingAngle = Math.sin(f * 0.15) * 20;
+            ctx.fillStyle = isNight ? '#6666BB' : '#666';
+            ctx.save();
+            ctx.rotate(wingAngle * Math.PI / 180);
+            ctx.beginPath();
+            ctx.moveTo(-5, -3);
+            ctx.lineTo(-10, -25);
+            ctx.lineTo(5, -3);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+
+            // Eye
+            ctx.fillStyle = '#FFF';
+            ctx.beginPath();
+            ctx.arc(10, -3, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.arc(11, -3, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function spawnObstacle() {
+            var r = Math.random();
+            if (r < 0.45) {
+                var sc = 0.8 + Math.random() * 0.5;
+                var cw2 = 26 * sc;
+                var ch = 50 * sc;
+                obstacles.push({ type: 'cactus', x: 830, y: GROUND_Y - ch, w: cw2, h: ch });
+            } else if (r < 0.75) {
+                var sc2 = 0.7 + Math.random() * 0.5;
+                var rw2 = 36 * sc2;
+                var rh = 26 * sc2;
+                obstacles.push({ type: 'rock', x: 830, y: GROUND_Y - rh, w: rw2, h: rh });
+            } else {
+                var birdY = Math.random() > 0.5 ? GROUND_Y - 40 : GROUND_Y - 80;
+                obstacles.push({ type: 'bird', x: 830, y: birdY, w: 40, h: 30 });
+            }
+        }
+
+        function addDustParticles() {
+            for (var i = 0; i < 4; i++) {
+                particles.push({
+                    x: uniX + 15,
+                    y: uniY + 72,
+                    vx: -Math.random() * 1.5 - 0.5,
+                    vy: -Math.random() * 1,
+                    life: 0.6,
+                    decay: 0.03,
+                    sz: Math.random() * 2.5 + 1,
+                    col: isNight ? '#8888AA' : '#FFDAB9'
+                });
+            }
+        }
+
+        function jump() {
+            if (uniGrounded && gameState === 'playing') {
+                uniVy = -14;
+                uniGrounded = false;
+                addDustParticles();
+            } else if (gameState === 'dead') {
+                startGame();
+            }
+        }
+
+        document.addEventListener('keydown', function(e) {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                e.preventDefault();
+                jump();
+            }
+        });
+
+        canvas.addEventListener('mousedown', function(e) {
+            e.preventDefault();
+            jump();
+        });
+
+        canvas.addEventListener('touchstart', function(e) {
+            e.preventDefault();
+            jump();
+        });
+
+        function startGame() {
+            gameState = 'playing';
+            score = 0;
+            speedMult = 1;
+            currentSpeed = baseSpeed;
+            obstacles = [];
+            particles = [];
+            obsTimer = 0;
+            frameCount = 0;
+            isNight = false;
+            uniY = GROUND_Y - 75;
+            uniVy = 0;
+            uniGrounded = true;
+            hintOpacity = 0.7;
+            document.body.className = 'day';
+        }
+
+        function checkHit(o) {
+            var pad = 10;
+            var ux = uniX + pad;
+            var uy = uniY + pad;
+            var uw = 55 - pad * 2;
+            var uh = 70 - pad * 2;
+
+            var ox = o.x + 2;
+            var oy = o.y + 2;
+            var ow = o.w - 4;
+            var oh = o.h - 4;
+
+            return ux < ox + ow && ux + uw > ox && uy < oy + oh && uy + uh > oy;
+        }
+
+        function update() {
+            if (gameState !== 'playing') return;
+
+            frameCount++;
+            score += currentSpeed * 0.1;
+
+            // Speed increase every 100 points
+            var newMult = 1 + Math.floor(score / 100) * 0.3;
+            if (newMult > speedMult) {
+                speedMult = newMult;
+                currentSpeed = baseSpeed * speedMult;
+            }
+
+            // Night at 500
+            if (score >= 500 && !isNight) {
+                isNight = true;
+                document.body.className = 'night';
+            } else if (score < 500 && isNight) {
+                isNight = false;
+                document.body.className = 'day';
+            }
+
+            // Physics
+            if (!uniGrounded) {
+                uniVy += 0.65;
+                uniY += uniVy;
+                if (uniY >= GROUND_Y - 75) {
+                    uniY = GROUND_Y - 75;
+                    uniVy = 0;
+                    uniGrounded = true;
+                }
+            }
+
+            // Dust
+            if (uniGrounded && frameCount % 4 === 0) {
+                particles.push({
+                    x: uniX + 12,
+                    y: GROUND_Y - 3,
+                    vx: -Math.random() * 1.5 - 0.5,
+                    vy: -Math.random() * 0.8,
+                    life: 0.5,
+                    decay: 0.03,
+                    sz: Math.random() * 2 + 1,
+                    col: isNight ? '#6666AA' : '#FFC8A0'
+                });
+            }
+
+            // Spawn
+            var gap = Math.max(30, 70 - speedMult * 6);
+            obsTimer++;
+            if (obsTimer > gap + Math.random() * 50) {
+                spawnObstacle();
+                obsTimer = 0;
+            }
+
+            // Move obstacles
+            for (var i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].x -= currentSpeed;
+                if (obstacles[i].x + obstacles[i].w < -20) {
+                    obstacles.splice(i, 1);
+                    continue;
+                }
+                if (checkHit(obstacles[i])) {
+                    gameState = 'dead';
+                    if (score > highScore) highScore = score;
+                    blinkTimer = 0;
+                    return;
+                }
+            }
+
+            // Particles
+            for (var j = particles.length - 1; j >= 0; j--) {
+                particles[j].x += particles[j].vx;
+                particles[j].y += particles[j].vy;
+                particles[j].life -= particles[j].decay;
+                if (particles[j].life <= 0) particles.splice(j, 1);
+            }
+
+            // Clouds
+            for (var k = 0; k < cloudsArr.length; k++) {
+                cloudsArr[k].x -= cloudsArr[k].sp + currentSpeed * 0.05;
+                if (cloudsArr[k].x + cloudsArr[k].w < 0) {
+                    cloudsArr[k].x = 830;
+                    cloudsArr[k].y = Math.random() * 90 + 20;
+                }
+            }
+
+            groundOff = (groundOff + currentSpeed) % 40;
+
+            // Hint fade
+            if (frameCount > 120) {
+                hintOpacity = Math.max(0, 0.7 - (frameCount - 120) * 0.005);
+            }
+        }
+
+        function drawGroundLine() {
+            ctx.strokeStyle = isNight ? '#FF69B4' : '#FFB6C1';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, GROUND_Y);
+            ctx.lineTo(W, GROUND_Y);
+            ctx.stroke();
+
+            // Ground texture
+            ctx.fillStyle = isNight ? '#3D2B79' : '#FFA07A';
+            for (var gx = -groundOff; gx < W + 40; gx += 40) {
+                ctx.fillRect(gx, GROUND_Y + 8, 14, 2);
+                ctx.fillRect(gx + 22, GROUND_Y + 18, 10, 2);
+            }
+
+            // Grass
+            ctx.fillStyle = isNight ? '#4A6B4A' : '#90EE90';
+            for (var gx2 = -groundOff; gx2 < W + 20; gx2 += 16) {
+                ctx.beginPath();
+                ctx.moveTo(gx2, GROUND_Y);
+                ctx.lineTo(gx2 + 2, GROUND_Y - 5);
+                ctx.lineTo(gx2 + 4, GROUND_Y);
+                ctx.fill();
+            }
+        }
+
+        function drawScore() {
+            ctx.fillStyle = isNight ? '#FFF' : '#333';
+            ctx.font = 'bold 20px Arial';
+            ctx.textAlign = 'right';
+            ctx.fillText(String(Math.floor(score)).padStart(5, '0'), W - 15, 30);
+
+            ctx.font = '11px Arial';
+            ctx.fillStyle = isNight ? '#CC99FF' : '#FF69B4';
+            ctx.fillText('Velocidad: ' + speedMult.toFixed(1) + 'x', W - 15, 48);
+
+            if (highScore > 0) {
+                ctx.font = '11px Arial';
+                ctx.fillStyle = isNight ? '#888' : '#999';
+                ctx.fillText('HI ' + String(Math.floor(highScore)).padStart(5, '0'), W - 15, 65);
+            }
+
+            if (isNight) {
+                ctx.font = '12px Arial';
+                ctx.fillStyle = '#FFB6C1';
+                ctx.textAlign = 'left';
+                ctx.fillText(' Noche', 15, 25);
+            }
+        }
+
+        function drawHint() {
+            if (hintOpacity > 0) {
+                ctx.globalAlpha = hintOpacity;
+                ctx.fillStyle = '#FFF';
+                ctx.font = '14px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('Presiona Espacio o haz clic para saltar', W / 2, H - 20);
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        function drawGameOver() {
+            blinkTimer++;
+            var blink = Math.floor(blinkTimer / 20) % 2;
+
+            if (blink === 0) {
+                ctx.fillStyle = isNight ? 'rgba(255,255,255,0.9)' : 'rgba(50,50,50,0.9)';
+                ctx.font = 'bold 36px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('G A M E  O V E R', W / 2, H / 2 - 30);
+
+                ctx.font = '18px Arial';
+                ctx.fillText('Presiona Espacio para reiniciar', W / 2, H / 2 + 10);
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, W, H);
+
+            // Sky
+            if (isNight) {
+                var g1 = ctx.createLinearGradient(0, 0, 0, H);
+                g1.addColorStop(0, '#1A0A3E');
+                g1.addColorStop(0.6, '#2D1B69');
+                g1.addColorStop(1, '#0D0520');
+                ctx.fillStyle = g1;
+                ctx.fillRect(0, 0, W, H);
+
+                // Stars
+                for (var si2 = 0; si2 < starsArr.length; si2++) {
+                    starsArr[si2].tw += 0.03;
+                    var al = 0.3 + Math.sin(starsArr[si2].tw) * 0.7;
+                    ctx.fillStyle = 'rgba(255,255,255,' + al + ')';
+                    ctx.beginPath();
+                    ctx.arc(starsArr[si2].x, starsArr[si2].y, starsArr[si2].sz, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Moon
+                ctx.fillStyle = '#FFE4B5';
+                ctx.beginPath();
+                ctx.arc(680, 55, 28, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#1A0A3E';
+                ctx.beginPath();
+                ctx.arc(692, 48, 24, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                var g2 = ctx.createLinearGradient(0, 0, 0, H);
+                g2.addColorStop(0, '#FFB6C1');
+                g2.addColorStop(0.6, '#FF91A4');
+                g2.addColorStop(1, '#FF69B4');
+                ctx.fillStyle = g2;
+                ctx.fillRect(0, 0, W, H);
+
+                // Sun
+                ctx.fillStyle = '#FFD700';
+                ctx.beginPath();
+                ctx.arc(680, 60, 28, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#FFF8DC';
+                ctx.beginPath();
+                ctx.arc(680, 60, 20, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Mountains
+            ctx.fillStyle = isNight ? '#1E1245' : '#FF8C9E';
+            ctx.beginPath();
+            ctx.moveTo(0, GROUND_Y);
+            ctx.lineTo(60, GROUND_Y - 50);
+            ctx.lineTo(130, GROUND_Y - 20);
+            ctx.lineTo(200, GROUND_Y - 65);
+            ctx.lineTo(280, GROUND_Y - 30);
+            ctx.lineTo(360, GROUND_Y - 55);
+            ctx.lineTo(440, GROUND_Y - 25);
+            ctx.lineTo(520, GROUND_Y - 45);
+            ctx.lineTo(620, GROUND_Y - 20);
+            ctx.lineTo(700, GROUND_Y - 40);
+            ctx.lineTo(800, GROUND_Y - 30);
+            ctx.lineTo(800, GROUND_Y);
+            ctx.closePath();
+            ctx.fill();
+
+            // Clouds
+            for (var ci2 = 0; ci2 < cloudsArr.length; ci2++) {
+                ctx.fillStyle = isNight ? 'rgba(100,80,140,0.15)' : 'rgba(255,255,255,0.45)';
+                var cl = cloudsArr[ci2];
+                ctx.beginPath();
+                ctx.ellipse(cl.x, cl.y, cl.w / 2, cl.h / 2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(cl.x - cl.w * 0.15, cl.y + 3, cl.w * 0.22, cl.h * 0.35, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(cl.x + cl.w * 0.18, cl.y + 1, cl.w * 0.18, cl.h * 0.3, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Ground
+            ctx.fillStyle = isNight ? '#2D1B69' : '#FFDAB9';
+            ctx.fillRect(0, GROUND_Y, W, 80);
+
+            drawGroundLine();
+
+            // Particles
+            for (var pi = 0; pi < particles.length; pi++) {
+                ctx.globalAlpha = particles[pi].life;
+                ctx.fillStyle = particles[pi].col;
+                ctx.beginPath();
+                ctx.arc(particles[pi].x, particles[pi].y, particles[pi].sz, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            // Obstacles
+            for (var oi = 0; oi < obstacles.length; oi++) {
+                var ob = obstacles[oi];
+                if (ob.type === 'cactus') {
+                    drawCactus(ob.x, ob.y, ob.w, ob.h);
+                } else if (ob.type === 'rock') {
+                    drawRock(ob.x, ob.y, ob.w, ob.h);
+                } else if (ob.type === 'bird') {
+                    drawBird(ob.x, ob.y, frameCount);
+                }
+            }
+
+            // Unicorn
+            drawUnicorn(uniX, uniY, frameCount, !uniGrounded);
+
+            // Speed sparkles
+            if (speedMult >= 2.5 && gameState === 'playing') {
+                ctx.globalAlpha = 0.3 + Math.sin(frameCount * 0.12) * 0.2;
+                ctx.fillStyle = '#FFD700';
+                for (var sp = 0; sp < 3; sp++) {
+                    var sx = uniX - 5 + Math.random() * 20;
+                    var sy = uniY + Math.random() * 30 + 15;
+                    ctx.save();
+                    ctx.translate(sx, sy);
+                    ctx.rotate(frameCount * 0.05);
+                    ctx.beginPath();
+                    ctx.moveTo(0, -2.5);
+                    ctx.lineTo(0.8, -0.8);
+                    ctx.lineTo(2.5, 0);
+                    ctx.lineTo(0.8, 0.8);
+                    ctx.lineTo(0, 2.5);
+                    ctx.lineTo(-0.8, 0.8);
+                    ctx.lineTo(-2.5, 0);
+                    ctx.lineTo(-0.8, -0.8);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.restore();
+                }
+                ctx.globalAlpha = 1;
+            }
+
+            drawScore();
+            drawHint();
+
+            if (gameState === 'dead') {
+                drawGameOver();
+            }
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start immediately
+        gameLoop();
+    </script>
+</body>
+</html>
+
